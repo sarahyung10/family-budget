@@ -223,6 +223,17 @@ input:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--br
 
 @keyframes fadeIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
 
+/* ── 維護版 legacy-html-release-candidate-v1 ── */
+.note-sug{margin-top:8px;flex-wrap:wrap;gap:7px}
+.note-sug-head{flex-basis:100%;font-size:11.5px;color:var(--muted)}
+.note-sug-chip{border-style:dashed;min-height:36px}
+.btn-save:disabled{cursor:default}
+.save-error{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top,0px));z-index:900;display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:12px;background:#FFF4F2;border:1px solid #D9A39A;color:#7A2E22;font-size:13.5px;line-height:1.5;box-shadow:0 6px 20px rgba(43,41,38,.15)}
+.save-error-msg{flex:1;min-width:0;overflow-wrap:anywhere}
+.save-error-close{flex:none;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #D9A39A;background:#fff;color:#7A2E22;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.save-error-close:focus-visible{outline:3px solid #7A2E22;outline-offset:2px}
+.save-status{position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:899;padding:10px 14px;border-radius:12px;background:#2B2926;color:#fff;font-size:13px;line-height:1.5;box-shadow:0 6px 20px rgba(43,41,38,.2)}
+.save-status.pending{background:#5A4A2A}
 </style>
 </head>
 <body>
@@ -780,7 +791,7 @@ input:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--br
       <div class="field-label">備註</div>
       <input type="text" id="inp-note" placeholder="記點什麼…" autocomplete="off"
         oninput="renderNoteSuggestions()" onfocus="renderNoteSuggestions()">
-      <div id="note-suggestions" style="display:none;margin-top:8px;display:flex;flex-wrap:wrap;gap:7px"></div>
+      <div id="note-suggestions" class="note-sug" style="display:none"></div>
     </div>
     <div class="field">
       <div class="field-label">
@@ -1240,6 +1251,7 @@ function resetForm(){
   document.getElementById("form-title").textContent="新增支出";
   document.getElementById("btn-save").textContent="記　錄";
   document.getElementById("btn-save").className="btn-save";
+  _saveLocked=false; document.getElementById("btn-save").disabled=false;
   updateIdentityBadge();
   // 重置拆分模式
   isSplitMode=false;
@@ -1269,8 +1281,8 @@ function setTab(t){
 }
 function setUser(u){fUser=u;renderUserBtns();}
 function setPayment(p){fPayment=p;renderPaymentBtns();}
-function setCat(id){ fCategory=id; fSub=""; lastSel[fType]={category:id,sub:""}; renderCatChips(); renderSubChips(); renderNoteSuggestions(); }
-function setSub(s){ fSub=s; lastSel[fType].sub=s; renderSubChips(); renderNoteSuggestions(); }
+function setCat(id){ fCategory=id; fSub=""; lastSel[fType]={category:id,sub:""}; renderCatChips(); renderSubChips(); hideNoteSuggestions(); }
+function setSub(s){ fSub=s; lastSel[fType].sub=s; renderSubChips(); hideNoteSuggestions(); }
 
 function renderFormUI(){renderTypeBtns();renderPaymentBtns();renderCatChips();renderSubChips();}
 
@@ -1537,7 +1549,7 @@ function updateRecurPreview(){
 
 function saveRecurringPlan(baseRec, amount){
   const planId="recur_"+Date.now();
-  db.ref("recurring/"+planId).set({
+  _saveWrite(db.ref("recurring/"+planId).set({
     planId, recurN:fRecurN, recurUnit:fRecurUnit,
     dayOfMonth:fRecurDay,
     defaultAmount:amount, note:baseRec.note, memo:baseRec.memo||null,
@@ -1545,12 +1557,12 @@ function saveRecurringPlan(baseRec, amount){
     user:baseRec.user, payment:baseRec.payment||"cash", recordType:baseRec.type||"expense",
     startDate:baseRec.date, active:true,
     lastGeneratedDate:baseRec.date // 記帳當下已立即產生第一筆，視為本期已確認
-  });
+  }));
 }
 
 function saveRecurringPlanSplit(baseRec, totalAmount, splits){
   const planId="recur_"+Date.now();
-  db.ref("recurring/"+planId).set({
+  _saveWrite(db.ref("recurring/"+planId).set({
     planId, recurN:fRecurN, recurUnit:fRecurUnit,
     dayOfMonth:fRecurDay,
     defaultAmount:totalAmount, note:baseRec.note, memo:baseRec.memo||null,
@@ -1560,7 +1572,7 @@ function saveRecurringPlanSplit(baseRec, totalAmount, splits){
     user:baseRec.user, payment:baseRec.payment||"cash", recordType:baseRec.type||"expense",
     startDate:baseRec.date, active:true,
     lastGeneratedDate:baseRec.date // 記帳當下已立即產生第一筆，視為本期已確認
-  });
+  }));
 }
 
 // ── 檢查週期性計畫 ────────────────────────────────────
@@ -1857,6 +1869,7 @@ async function confirmRecurEntry(){
 
 // ── 儲存 ──────────────────────────────────────────────
 // ── 計算機鍵盤 ────────────────────────────────────────
+let calcEntered=false; // 維護版：上一個運算子之後是否已輸入數字
 let calcTokens=[];      // 例如 ["120","+","30"]
 let calcCurrent="0";    // 目前正在輸入的數字
 let calcResultShown=false;
@@ -2050,7 +2063,7 @@ function openCalculator(){
   const existing=document.getElementById("inp-amount").value;
   calcTokens=[];
   calcCurrent = existing && existing!=="0" ? existing : "0";
-  calcResultShown=false;
+  calcResultShown=false; calcEntered=false;
   updateCalcDisplay();
   const overlay=document.getElementById("calc-overlay");
   const panel=document.getElementById("calc-panel");
@@ -2084,6 +2097,7 @@ function closeCalculator(apply){
 
 function calcNum(n){
   if(calcResultShown){ calcTokens=[]; calcCurrent="0"; calcResultShown=false; }
+  calcEntered=true;
   if(n==="."){
     if(calcCurrent.includes(".")) return;
     calcCurrent = calcCurrent==="0" ? "0." : calcCurrent+".";
@@ -2099,12 +2113,13 @@ function calcOp(op){
     // 上一個是運算子，取代它
   }
   const lastIsOp = calcTokens.length>0 && ["+","-","×","÷"].includes(calcTokens[calcTokens.length-1]);
-  if(lastIsOp){
+  if(lastIsOp && !calcEntered){
     calcTokens[calcTokens.length-1]=op;
   } else {
     calcTokens.push(calcCurrent, op);
     calcCurrent="0";
   }
+  calcEntered=false;
   updateCalcDisplay();
 }
 
@@ -2115,7 +2130,7 @@ function calcBackspace(){
 }
 
 function calcClear(){
-  calcTokens=[]; calcCurrent="0"; calcResultShown=false;
+  calcTokens=[]; calcCurrent="0"; calcResultShown=false; calcEntered=false;
   updateCalcDisplay();
 }
 
@@ -2133,13 +2148,15 @@ function calcEvaluate(){
     // eslint-disable-next-line no-eval
     const result=Function('"use strict";return ('+expr+')')();
     if(isNaN(result)||!isFinite(result)) return null;
-    return Math.round(result*100)/100;
+    // 維護版：先以 15 位有效數字去除二進位誤差，再以十進位四捨五入到分（2.01÷2 → 1.01）
+    const p=Number(result.toPrecision(15)), sp=String(p).split("e");
+    return Math.round(Number(sp[0]+"e"+((Number(sp[1])||0)+2)))/100;
   }catch(e){ return null; }
 }
 
 function calcEnter(){
   const result=calcEvaluate();
-  if(result===null) return;
+  if(result===null){ document.getElementById("calc-expr").textContent="無法計算（例如除以 0），請修改算式"; return; }
   calcTokens=[]; calcCurrent=String(result); calcResultShown=true;
   updateCalcDisplay();
 }
@@ -2288,6 +2305,8 @@ function applyFx(){
 }
 
 // ── 備註自動建議：依目前選中的類別，列出最近使用過的備註（去重，最多10個）──
+// 維護版：選類別／子類別時收起建議；聚焦或輸入備註時才顯示
+function hideNoteSuggestions(){ const el=document.getElementById("note-suggestions"); if(el){ el.style.display="none"; el.innerHTML=""; } }
 function renderNoteSuggestions(){
   const el=document.getElementById("note-suggestions");
   if(!el) return;
@@ -2328,14 +2347,16 @@ function renderNoteSuggestions(){
 
   el.style.display="flex";
   el.innerHTML="";
+  const head=document.createElement("div"); head.className="note-sug-head"; head.textContent="最近用過的備註・點一下填入"; el.appendChild(head);
   suggestions.forEach(note=>{
     const chip=document.createElement("button");
     chip.type="button";
-    chip.className="sub-chip";
+    chip.className="sub-chip note-sug-chip";
     chip.textContent=note;
-    chip.onmousedown=(e)=>{
-      // 用 mousedown 而非 click，避免 input 的 blur 先觸發把建議列表關掉
-      e.preventDefault();
+    chip.setAttribute("aria-label","填入備註："+note);
+    // 維護版：按下只防止輸入框失焦，不填入；完整點擊（click／Enter／Space）才填入
+    chip.onmousedown=(e)=>{ e.preventDefault(); };
+    chip.onclick=()=>{
       document.getElementById("inp-note").value=note;
       el.style.display="none";
     };
@@ -2343,7 +2364,65 @@ function renderNoteSuggestions(){
   });
 }
 
+// ── 維護版：儲存鎖定（避免重複送出）、雲端確認與失敗提示（不自動重試）──
+let _saveLocked=false, _saveBatch=null, _saveOutstanding=0, _saveFailedSinceIdle=false, _saveStatusToken=0;
+function _saveWrite(p){
+  if(_saveBatch) _saveBatch.push(p);
+  if(p && typeof p.catch==="function") p.catch(err=>showSaveError(err));
+  return p;
+}
+function _saveStatus(text, kind){
+  let el=document.getElementById("save-status");
+  if(!el){
+    el=document.createElement("div");
+    el.id="save-status"; el.setAttribute("role","status"); el.setAttribute("aria-live","polite");
+    document.body.appendChild(el);
+  }
+  const token=++_saveStatusToken;
+  el.className="save-status"+(kind==="pending"?" pending":"");
+  el.textContent=text;
+  el.style.display=kind==="hide"?"none":"block";
+  return token;
+}
+function _trackSave(batch){
+  _saveOutstanding++;
+  _saveStatus("","hide"); // 新的送出開始：先收起前一筆的「已存到雲端」，避免誤會這筆也已確認
+  const timer=setTimeout(()=>{ _saveStatus("還沒收到雲端確認（可能沒有網路）。連線後會自動送出；在那之前請不要關閉 App。","pending"); },5000);
+  Promise.allSettled(batch).then(rs=>{
+    clearTimeout(timer);
+    _saveOutstanding--;
+    const failed=rs.filter(r=>r.status==="rejected");
+    if(failed.length){ _saveFailedSinceIdle=true; showSaveError(failed[0].reason, failed.length, rs.length); }
+    if(_saveOutstanding>0) return; // 還有其他送出未確認
+    if(_saveFailedSinceIdle){ _saveFailedSinceIdle=false; _saveStatus("","hide"); return; }
+    const token=_saveStatus("✓ 已存到雲端","ok");
+    setTimeout(()=>{ if(token===_saveStatusToken) _saveStatus("","hide"); },2500);
+  });
+}
+function showSaveError(err, failed, total){
+  let box=document.getElementById("save-error");
+  if(!box){
+    box=document.createElement("div");
+    box.id="save-error"; box.className="save-error"; box.setAttribute("role","alert");
+    const msg=document.createElement("div"); msg.className="save-error-msg";
+    const close=document.createElement("button"); close.type="button"; close.className="save-error-close"; close.textContent="知道了";
+    close.onclick=()=>{ box.style.display="none"; };
+    box.appendChild(msg); box.appendChild(close);
+    document.body.appendChild(box);
+  }
+  const raw=err && (err.code||err.message);
+  const code=raw ? String(raw).slice(0,60) : "未知錯誤";
+  const part=(total>1) ? "這次送出 "+total+" 項，其中 "+failed+" 項失敗；若是分期或週期，請先到「管理分期／週期」確認，避免重複建立。" : "";
+  box.firstChild.textContent="這筆記錄沒有完整存進雲端（"+code+"）。"+part+"請檢查網路後重新整理，確認明細裡有沒有這筆；沒有的話再記一次。";
+  box.style.display="flex";
+}
 function saveRecord(){
+  if(_saveLocked) return; // 已送出，等表單重置後才能再送
+  _saveBatch=[];
+  try{ _saveRecordInner(); }
+  finally{ const b=_saveBatch; _saveBatch=null; if(b && b.length) _trackSave(b); }
+}
+function _saveRecordInner(){
 
   // ── 拆分模式 ──
   if(isSplitMode){
@@ -2364,14 +2443,14 @@ function saveRecord(){
     };
 
     const btn=document.getElementById("btn-save");
-    btn.textContent="✓ 已儲存"; btn.className="btn-save saved";
+    btn.textContent="✓ 已送出"; btn.className="btn-save saved"; _saveLocked=true; btn.disabled=true;
 
     // 週期性（拆分版）：建立計畫，splits 存比例
     if(fRecur && !editingKey){
       saveRecurringPlanSplit(baseRec, totalAmount, validSplits);
       const firstRec={...baseRec, recurPlanId:"first"};
       records.unshift({_key:"_tmp_"+Date.now(),...firstRec});
-      db.ref("records").push(firstRec);
+      _saveWrite(db.ref("records").push(firstRec));
     }
     // 分期（拆分版）：每期依相同比例分配 splits
     else if(fInstall && fPayment==="card" && fInstMonths>=2 && !editingKey){
@@ -2392,30 +2471,30 @@ function saveRecord(){
         user:fUser, type:fType, startDate,
         generatedUpTo:0
       };
-      db.ref("installments/"+planId).set(plan);
+      _saveWrite(db.ref("installments/"+planId).set(plan));
       _installmentPlansCache = null;
       // 只有記帳當天已達到或超過設定的扣款日，才立即產生第一期
       if(sd >= dayOfMonth){
         const firstDateStr = `${sy}-${String(smNum).padStart(2,"0")}-${String(dayOfMonth).padStart(2,"0")}`;
         const firstRec={...baseRec, amount:perMonthTotal, splits:perMonthSplits, installPlanId:planId, installIndex:1, installTotal:fInstMonths, installTotalAmount:totalAmount, date:firstDateStr};
         records.unshift({_key:"_tmp_"+Date.now(),...firstRec});
-        db.ref("records").push(firstRec);
-        db.ref("installments/"+planId).update({generatedUpTo:1});
+        _saveWrite(db.ref("records").push(firstRec));
+        _saveWrite(db.ref("installments/"+planId).update({generatedUpTo:1}));
       }
     }
     else if(editingKey){
       const idx=records.findIndex(r=>r._key===editingKey);
       const oldRec = idx>-1 ? records[idx] : null;
       if(idx>-1) records[idx]={...records[idx],...baseRec};
-      db.ref("records/"+editingKey).update(baseRec);
+      _saveWrite(db.ref("records/"+editingKey).update(baseRec));
       // 若這筆屬於分期計畫，同步更新計畫的備註，讓之後產生的新期數跟著改
       if(oldRec && oldRec.installPlanId){
-        db.ref("installments/"+oldRec.installPlanId).update({note:baseRec.note, memo:baseRec.memo||null, projectId:baseRec.projectId||null});
+        _saveWrite(db.ref("installments/"+oldRec.installPlanId).update({note:baseRec.note, memo:baseRec.memo||null, projectId:baseRec.projectId||null}));
         syncInstallmentProject(oldRec, baseRec.projectId||null);
       }
     } else {
       records.unshift({_key:"_tmp_"+Date.now(),...baseRec});
-      db.ref("records").push(baseRec);
+      _saveWrite(db.ref("records").push(baseRec));
     }
 
     updateLastHeader(fUser);
@@ -2430,7 +2509,7 @@ function saveRecord(){
   const baseRec={user:fUser,category:fCategory,sub:fSub||"",amount,note:document.getElementById("inp-note").value.trim()||"－",date:document.getElementById("inp-date").value||today(),payment:fPayment,type:fType,timestamp:Date.now(),foreign:fForeign||null,memo:document.getElementById("inp-memo").value.trim()||null,projectId:fProject||null};
 
   const btn=document.getElementById("btn-save");
-  btn.textContent="✓ 已儲存"; btn.className="btn-save saved";
+  btn.textContent="✓ 已送出"; btn.className="btn-save saved"; _saveLocked=true; btn.disabled=true;
 
   // 週期性：建立計畫，並立即觸發本次入帳確認
   if(fRecur && !editingKey){
@@ -2438,7 +2517,7 @@ function saveRecord(){
     // 立即產生一筆今天的記錄（第一次）
     const firstRec={...baseRec, recurPlanId:"first"};
     records.unshift({_key:"_tmp_"+Date.now(),...firstRec});
-    db.ref("records").push(firstRec);
+    _saveWrite(db.ref("records").push(firstRec));
     updateLastHeader(fUser);
     lastSel[fType]={ category:fCategory, sub:fSub };
     const f=records.filter(r=>new Date(r.date).getMonth()===filterMonth&&new Date(r.date).getFullYear()===filterYear);
@@ -2458,7 +2537,7 @@ function saveRecord(){
       user:fUser, type:fType, startDate,
       generatedUpTo: 0  // 已產生幾期
     };
-    db.ref("installments/"+planId).set(plan);
+    _saveWrite(db.ref("installments/"+planId).set(plan));
     _installmentPlansCache = null;
     // 只有記帳當天已達到或超過設定的扣款日，才立即產生第一期；
     // 否則交由 checkInstallmentPlans 在扣款日當天自動產生
@@ -2466,23 +2545,23 @@ function saveRecord(){
       const firstDateStr = `${sy}-${String(smNum).padStart(2,"0")}-${String(dayOfMonth).padStart(2,"0")}`;
       const firstRec = {...baseRec, amount:perMonth, installPlanId:planId, installIndex:1, installTotal:fInstMonths, installTotalAmount:amount, date:firstDateStr};
       records.unshift({_key:"_tmp_"+Date.now(),...firstRec});
-      db.ref("records").push(firstRec);
-      db.ref("installments/"+planId).update({generatedUpTo:1});
+      _saveWrite(db.ref("records").push(firstRec));
+      _saveWrite(db.ref("installments/"+planId).update({generatedUpTo:1}));
     }
     // 若 sd < dayOfMonth，generatedUpTo 保持 0，讓 checkInstallmentPlans 在扣款日當天補產生第一期
   } else if(editingKey){
     const idx=records.findIndex(r=>r._key===editingKey);
     const oldRec = idx>-1 ? records[idx] : null;
     if(idx>-1) records[idx]={...records[idx],...baseRec};
-    db.ref("records/"+editingKey).update(baseRec);
+    _saveWrite(db.ref("records/"+editingKey).update(baseRec));
     // 若這筆屬於分期計畫，同步更新計畫的備註，讓之後產生的新期數跟著改
     if(oldRec && oldRec.installPlanId){
-      db.ref("installments/"+oldRec.installPlanId).update({note:baseRec.note, memo:baseRec.memo||null, projectId:baseRec.projectId||null});
+      _saveWrite(db.ref("installments/"+oldRec.installPlanId).update({note:baseRec.note, memo:baseRec.memo||null, projectId:baseRec.projectId||null}));
         syncInstallmentProject(oldRec, baseRec.projectId||null);
     }
   } else {
     records.unshift({_key:"_tmp_"+Date.now(),...baseRec});
-    db.ref("records").push(baseRec);
+    _saveWrite(db.ref("records").push(baseRec));
   }
 
   updateLastHeader(fUser);
@@ -2581,6 +2660,7 @@ function startEdit(r){
   document.getElementById("form-title").textContent="編輯記錄";
   document.getElementById("btn-save").textContent="更　新";
   document.getElementById("btn-save").className="btn-save";
+  _saveLocked=false; document.getElementById("btn-save").disabled=false;
 
   // 若是拆分記錄，還原拆分模式
   if(r.splits && r.splits.length>1){
@@ -3147,7 +3227,7 @@ function syncInstallmentProject(oldRec, newProjectId){
     .filter(x=>x.installPlanId===oldRec.installPlanId && x._key!==oldRec._key && !String(x._key).startsWith("_tmp_"))
     .forEach(x=>{
       x.projectId=newProjectId;
-      db.ref("records/"+x._key).update({projectId:newProjectId});
+      _saveWrite(db.ref("records/"+x._key).update({projectId:newProjectId}));
     });
 }
 
